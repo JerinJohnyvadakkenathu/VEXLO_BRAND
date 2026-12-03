@@ -1,49 +1,17 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f4efe6" />
-  <meta name="description" content="VEXLO Apparel — considered menswear, made for everyday life." />
-  <title>VEXLO Apparel — Menswear, considered</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <svg class="logo-filter-defs" aria-hidden="true"><filter id="logo-paper-removal" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -.75 -.75 -.75 0 1.85"/></filter></svg>
-  <div class="announcement"><span>VEXLO APPAREL &nbsp; / &nbsp; MENSWEAR, CONSIDERED</span><a href="#shop">EXPLORE THE FIRST DROP <b>↗</b></a><span class="announcement-right">COMPLIMENTARY SHIPPING OVER $150</span></div>
-  <header class="site-header">
-    <button class="mobile-menu icon-control" id="mobile-menu" aria-label="Open menu"><span></span><span></span></button>
-    <a class="brand-logo-link" href="#top" aria-label="VEXLO Apparel home"><span class="logo-crop header-logo"><img src="assets/vexlo-apparel-logo.png" alt="VEXLO Apparel logo" /></span></a>
-    <nav class="main-nav" id="main-nav" aria-label="Main navigation"><a href="#shop" data-filter="All">Shop all</a><a href="#shop" data-filter="T-shirts">T-shirts</a><a href="#shop" data-filter="Hoodies">Hoodies <span class="nav-new">NEW</span></a><a href="#shop" data-filter="Sweatshirts">Sweatshirts</a><a href="#story">Our story</a></nav>
-    <div class="header-actions"><button class="icon-control search-trigger" id="search-open" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg><span class="action-label">Search</span></button><button class="icon-control saved-trigger" id="saved-open" aria-label="Saved items"><svg viewBox="0 0 24 24"><path d="M20.5 8.8c0 4.2-8.5 10-8.5 10s-8.5-5.8-8.5-10a4.4 4.4 0 0 1 8.5-1.5 4.4 4.4 0 0 1 8.5 1.5Z"/></svg><span class="action-label">Saved</span><i id="saved-count" class="action-count" hidden>0</i></button><button class="icon-control bag-trigger" id="cart-open" aria-label="Open shopping bag"><svg viewBox="0 0 24 24"><path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg><span class="action-label">Bag</span><i id="cart-count" class="bag-count">0</i></button></div>
-  </header>
-  <main id="top">
-    <section class="hero" aria-label="VEXLO menswear campaign">
-      <img class="hero-image" src="https://images.unsplash.com/photo-1523398002811-999ca8dec234?auto=format&fit=crop&w=2200&q=88" alt="Men’s streetwear layered in deep neutral tones" />
-      <div class="hero-grain"></div><div class="hero-index"><span>VEXLO APPAREL &nbsp; / &nbsp; DROP 01</span><span>MADE FOR MEN. MADE TO BE WORN.</span></div>
-      <div class="hero-copy"><span class="eyebrow light">A STUDY IN EVERYDAY DRESS</span><h1>GOOD<br />CLOTHES.<br /><em>NO NOISE.</em></h1><p>Considered essentials for men. Made to earn their place in your everyday.</p><a class="button button-acid" href="#shop">DISCOVER THE COLLECTION <span>↗</span></a></div>
-      <div class="hero-foot"><span>VEXLO APPAREL — MENSWEAR, CONSIDERED.</span><a href="#story">OUR POINT OF VIEW <span>↓</span></a><span class="hero-pagination"><b>01</b> / 01</span></div>
-      <span class="hero-side-note">VEXLO APPAREL — FIRST COLLECTION</span>
-    </section>
-    <section class="ticker" aria-label="Brand statement"><div class="ticker-track"><span>MADE FOR MEN</span><i>✦</i><span>BUILT FOR EVERY DAY</span><i>✦</i><span>LESS, BUT BETTER</span><i>✦</i><span>MADE FOR MEN</span><i>✦</i><span>BUILT FOR EVERY DAY</span><i>✦</i><span>LESS, BUT BETTER</span></div></section>
-    <section class="shop-section" id="shop">
-      <div class="section-heading"><div><span class="eyebrow">01 / THE FIRST COLLECTION</span><h2>Everyday <em>essentials.</em></h2></div><a class="underlink" href="#shop" id="view-all">VIEW ALL <span>↗</span></a></div>
-      <div class="shop-toolbar"><div class="filter-list" id="filter-list" role="group" aria-label="Filter menswear"><button class="filter-chip active" data-filter="All">All pieces <span>06</span></button><button class="filter-chip" data-filter="New in">New in <span>04</span></button><button class="filter-chip" data-filter="T-shirts">T-shirts <span>02</span></button><button class="filter-chip" data-filter="Hoodies">Hoodies <span>02</span></button><button class="filter-chip" data-filter="Sweatshirts">Sweatshirts <span>01</span></button><button class="filter-chip" data-filter="Long sleeves">Long sleeves <span>01</span></button></div><label class="sort-control"><span>SORT</span><select id="sort-select" aria-label="Sort products"><option value="featured">Featured</option><option value="newest">Newest</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select><span class="select-caret">⌄</span></label></div>
-      <div class="product-grid" id="product-grid" aria-live="polite"></div>
-      <div class="shop-bottom"><span>06 PIECES, NO WRONG TURNS.</span><button class="button button-dark" id="load-more">EXPLORE THE COLLECTION <span>↗</span></button><span>01 — 06</span></div>
-    </section>
-    <section class="manifesto" id="story"><div class="manifesto-image"><img src="https://images.unsplash.com/photo-1523398002811-999ca8dec234?auto=format&fit=crop&w=1200&q=85" alt="A look from the VEXLO menswear collection" loading="lazy"/><span>STUDY 02 / THE EVERYDAY UNIFORM</span></div><div class="manifesto-copy"><span class="eyebrow">02 / OUR POINT OF VIEW</span><h2>Wear well.<br /><em>Live well.</em></h2><p>We make menswear that feels considered, wears easily, and stays in rotation. A focused first collection of tees, hoodies, and everyday layers. Nothing extra. Nothing to prove.</p><a class="underlink" href="#newsletter">STAY CLOSE TO VEXLO <span>↗</span></a><div class="manifesto-note"><span>VEXLO APPAREL<br />MADE FOR EVERY DAY.</span><span>V / 2026</span></div></div></section>
-    <section class="newsletter" id="newsletter"><div class="newsletter-symbol">V<span>✦</span></div><div class="newsletter-copy"><span class="eyebrow">NOTES FROM VEXLO</span><h2>Stay <em>informed.</em></h2><p>First access to new pieces and the occasional note from us.</p></div><form id="newsletter-form" class="newsletter-form"><label for="email-input">YOUR EMAIL ADDRESS</label><div><input id="email-input" type="email" placeholder="you@example.com" required /><button type="submit" aria-label="Subscribe">↗</button></div><small>OCCASIONAL EMAILS. ALWAYS WORTH OPENING.</small></form></section>
-  </main>
-  <footer class="site-footer"><a class="brand-logo-link footer-logo-link" href="#top" aria-label="VEXLO Apparel home"><span class="logo-crop footer-logo"><img src="assets/vexlo-apparel-logo.png" alt="VEXLO Apparel" /></span></a><span class="footer-center">MENSWEAR, CONSIDERED. &nbsp; / &nbsp; VEXLO APPAREL</span><div class="footer-links"><a href="#shop">INSTAGRAM ↗</a><a href="#shop">CONTACT ↗</a><span>© VEXLO 2026</span></div></footer>
-  <div class="overlay" id="overlay"></div>
-  <aside class="cart-drawer" id="cart-drawer" aria-label="Shopping bag" aria-hidden="true"><div class="drawer-head"><div><span class="eyebrow">YOUR SELECTION</span><h2>Shopping bag <span id="drawer-count">(0)</span></h2></div><button class="close-control" data-close aria-label="Close bag">×</button></div><div class="cart-lines" id="cart-lines"></div><div class="cart-empty" id="cart-empty"><span class="empty-orbit">V</span><strong>Nothing in here. Yet.</strong><p>Your next favorite is only a few turns away.</p><button class="underlink" id="continue-shopping">KEEP EXPLORING ↗</button></div><div class="cart-bottom" id="cart-bottom"><div class="shipping-note" id="shipping-note">You’re <strong>$150</strong> away from complimentary shipping.</div><div class="shipping-track"><span id="shipping-progress"></span></div><div class="cart-subtotal"><span>SUBTOTAL</span><strong id="cart-subtotal">$0</strong></div><p>Taxes and shipping calculated at checkout.</p><button class="checkout-button" id="checkout-button">CONTINUE TO CHECKOUT <span>↗</span></button><div class="payment-note">SECURE CHECKOUT &nbsp; · &nbsp; EASY RETURNS</div></div></aside>
-  <dialog class="product-modal" id="product-modal"><button class="modal-x" data-product-close aria-label="Close product details">×</button><div class="modal-product-image"><img id="modal-image" src="" alt=""/><span class="modal-image-label">VEXLO / 01</span></div><div class="modal-product-info"><span class="eyebrow" id="modal-category"></span><h2 id="modal-name"></h2><p class="modal-price" id="modal-price"></p><p class="modal-description" id="modal-description"></p><span class="size-heading">SELECT SIZE <span>SIZE GUIDE ↗</span></span><div class="size-picker" id="size-picker"></div><button class="add-to-bag" id="add-to-bag">ADD TO BAG <span id="add-price"></span><b>↗</b></button><div class="modal-detail-list"><div><span>01</span> DESIGNED FOR EVERYDAY WEAR</div><div><span>02</span> EASY RETURNS WITHIN 30 DAYS</div><div><span>03</span> COMPLIMENTARY SHIPPING OVER $150</div></div></div></dialog>
-  <dialog class="search-modal" id="search-modal"><div class="search-modal-head"><span class="eyebrow">FIND YOUR NEXT FAVORITE</span><button class="close-control" data-search-close aria-label="Close search">×</button></div><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg><input id="search-input" type="search" placeholder="Search tees, hoodies..." autocomplete="off"/><kbd>ESC</kbd></div><div class="search-suggestions" id="search-suggestions"><span>TRY SEARCHING</span><button data-search-term="oversized tee">OVERSIZED TEE</button><button data-search-term="hoodie">HOODIE</button><button data-search-term="sweatshirt">SWEATSHIRT</button></div><div class="search-results" id="search-results"></div></dialog>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4efe6" />
+    <meta name="description" content="VEXLO Apparel — considered menswear, made for everyday life." />
+    <title>VEXLO Apparel — Menswear, considered</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>

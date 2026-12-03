@@ -1,15 +1,20 @@
 # VEXLO Apparel storefront
 
-A responsive menswear storefront frontend for VEXLO Apparel. The first collection is focused on T-shirts, hoodies, sweatshirts, and long-sleeve tops. The provided brand logo is in `assets/vexlo-apparel-logo.png`.
+The VEXLO storefront is built with React and Vite. It currently features menswear essentials: T-shirts, hoodies, sweatshirts, and long-sleeve tops.
 
 ## Run locally
 
-Use Node.js 18 or newer:
+Install Node.js 18 or newer, then run:
 
 ```sh
-node server.js
+npm install
+npm run dev
 ```
 
-Then open [http://localhost:4173](http://localhost:4173). The cart, saved pieces, and newsletter signup are stored in this browser for the frontend prototype.
+Open the local address Vite prints in the terminal. To make a production build, run `npm run build`; the finished site is written to `dist/`.
 
-Checkout, accounts, inventory, and order processing still need backend integration.
+The cart, saved pieces, and newsletter form currently use this browser's local storage. Checkout, accounts, inventory, and newsletter delivery still need backend integration.
+
+## GitHub Pages
+
+Pushing to `main` builds the React app and deploys it to GitHub Pages using the workflow in `.github/workflows/deploy.yml`. The Vite base path is configured for this repository's `/VEXLO_BRAND/` URL.
