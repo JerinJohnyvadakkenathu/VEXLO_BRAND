@@ -1,20 +1,50 @@
 # VEXLO Apparel storefront
 
-The VEXLO storefront is built with React and Vite. It currently features menswear essentials: T-shirts, hoodies, sweatshirts, and long-sleeve tops.
+VEXLO is a React storefront for menswear. Product listings, account registration and login, saved pieces, the cart, and newsletter signups use the Go API and PostgreSQL. Prices are stored in paise and shown as Indian rupees. The catalog starts empty so no placeholder prices are shown as real products.
 
 ## Run locally
 
-Install Node.js 18 or newer, then run:
+Use Node.js 18 or newer and Go 1.24 or newer. PostgreSQL should be running and `backend/.env` should contain the local connection settings. Keep that file private; it is excluded from Git.
+
+Start the API in one terminal:
+
+```sh
+cd backend
+go run .
+```
+
+The API creates the required tables on first startup. Start the storefront in another terminal from the project folder:
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open the local address Vite prints in the terminal. To make a production build, run `npm run build`; the finished site is written to `dist/`.
+Open the local address Vite prints. Its `/api` requests are proxied to the Go service on port 8080. `GET /api/health` reports whether PostgreSQL is reachable.
 
-The cart, saved pieces, and newsletter form currently use this browser's local storage. Checkout, accounts, inventory, and newsletter delivery still need backend integration.
+## Add a product
 
-## GitHub Pages
+Use `psql -U postgres -d vexlo_store` and insert the product with its real launch price in paise (₹1 = 100 paise). Keep it inactive until its details and sizes are ready. Replace the example values; this does not create a demo item:
 
-Pushing to `main` builds the React app and deploys it to GitHub Pages using the workflow in `.github/workflows/deploy.yml`. The Vite base path is configured for this repository's `/VEXLO_BRAND/` URL.
+```sql
+INSERT INTO products
+  (slug, name, category, type, description, price_paise, tag, is_new, image, alt, colors, is_active, created_at, updated_at)
+VALUES
+  ('replace-with-product-slug', 'Replace with product name', 'T-shirts', 'Fabric and fit', 'Product description', 0, 'FIRST DROP', true, 'https://your-image-url', 'Image description', '["black"]'::jsonb, false, NOW(), NOW())
+RETURNING id;
+```
+
+Use the returned `id` to add one row per size. Set stock to the number of units available, and update the product price and `is_active` after replacing the example values:
+
+```sql
+INSERT INTO product_variants (product_id, size, sku, stock, created_at, updated_at)
+VALUES (PRODUCT_ID, 'M', 'YOUR-SKU-M', 0, NOW(), NOW());
+```
+
+Only active products appear in the shop. Categories control the shop filters, such as `T-shirts`, `Hoodies`, or `Sweatshirts`. Product images can be a full image URL.
+
+## API scope
+
+The current backend supports products and size stock, account registration and login, cookie sessions, saved pieces, the cart, and newsletter signups. Passwords are hashed and session tokens are stored as hashes. Online payment, shipping calculation, order processing, and email delivery need to be connected when those providers and policies are chosen.
+
+GitHub Pages can host the static frontend but not this Go API. The functional shop needs the API and site deployed together behind a server that routes `/api` requests to Go.
