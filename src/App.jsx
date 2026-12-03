@@ -3,17 +3,22 @@ import brandLogo from '../assets/vexlo-apparel-logo.png';
 
 const currencyFormatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = paise => currencyFormatter.format(Number(paise || 0) / 100);
-const photo = (image, width = 900) => image?.startsWith('http') ? image : image ? `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}&q=84` : '';
+const photo = (image, width = 900) => image?.startsWith('http') || image?.startsWith('/') ? image : image ? `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}&q=84` : '';
 
 async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, {
-    credentials: 'include',
-    ...options,
-    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
-  });
+  let response;
+  try {
+    response = await fetch(`/api${path}`, {
+      credentials: 'include',
+      ...options,
+      headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+    });
+  } catch {
+    throw new Error('The VEXLO service is offline. Start the backend with “cd backend” then “go run .”.');
+  }
   if (response.status === 204) return null;
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || 'Something went wrong. Please try again.');
+  if (!response.ok) throw new Error(body.error || (response.status >= 500 ? 'The VEXLO service is offline or unavailable. Start the backend with “cd backend” then “go run .”.' : 'Something went wrong. Please try again.'));
   return body;
 }
 
@@ -198,7 +203,7 @@ function App() {
 
     <dialog className="search-modal" ref={searchDialog} onClose={() => setSearchOpen(false)} onClick={event => { if (event.target === searchDialog.current) closeSearch(); }}><div className="search-modal-head"><span className="eyebrow">{savedOnly ? 'YOUR SAVED PIECES' : 'FIND YOUR NEXT FAVORITE'}</span><button className="close-control" onClick={closeSearch} aria-label="Close search">×</button></div><div className="search-box"><Icon type="search"/><input type="search" placeholder="Search tees, hoodies..." autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}/><kbd>ESC</kbd></div>{!savedOnly && <div className="search-suggestions"><span>TRY SEARCHING</span>{['oversized tee', 'hoodie', 'sweatshirt'].map(term => <button key={term} onClick={() => setQuery(term)}>{term.toUpperCase()}</button>)}</div>}<div className="search-results">{searchResults.map(item => <button className="search-hit" key={item.id} onClick={() => selectSearchProduct(item)}><img src={photo(item.image, 120)} alt=""/><span><strong>{item.name}</strong><small>{item.category.toUpperCase()} · {money(item.pricePaise)}</small></span></button>)}{searchResults.length === 0 && <div className="empty-result">{savedOnly ? 'No saved pieces yet. Tap a heart to keep something close.' : 'Nothing found. Try a different search.'}</div>}</div></dialog>
 
-    {authOpen && <div className="auth-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && setAuthOpen(false)}><section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="close-control" onClick={() => setAuthOpen(false)} aria-label="Close account window">×</button><span className="eyebrow">VEXLO ACCOUNT</span><h2 id="auth-title">{user ? `Welcome, ${user.name}` : authMode === 'register' ? 'Create your account.' : 'Good to have you.'}</h2>{user ? <><p>Signed in as {user.email}</p><button className="checkout-button" onClick={signOut}>SIGN OUT</button></> : <><p>{authMode === 'register' ? 'Join VEXLO to keep your bag and saved pieces.' : 'Sign in to access your bag and saved pieces.'}</p><form className="auth-form" onSubmit={submitAuth}>{authMode === 'register' && <label>YOUR NAME<input autoComplete="name" required maxLength="100" value={authForm.name} onChange={event => setAuthForm({ ...authForm, name: event.target.value })}/></label>}<label>EMAIL ADDRESS<input type="email" autoComplete="email" required value={authForm.email} onChange={event => setAuthForm({ ...authForm, email: event.target.value })}/></label><label>PASSWORD<input type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} minLength="8" required value={authForm.password} onChange={event => setAuthForm({ ...authForm, password: event.target.value })}/></label><button className="checkout-button" type="submit" disabled={authBusy}>{authBusy ? 'PLEASE WAIT…' : authMode === 'register' ? 'CREATE ACCOUNT' : 'SIGN IN'} <span>↗</span></button></form><button className="auth-switch" onClick={() => { setAuthMode(authMode === 'register' ? 'login' : 'register'); setAuthForm({ name: '', email: authForm.email, password: '' }); }}>{authMode === 'register' ? 'Already have an account? Sign in' : 'New to VEXLO? Create an account'}</button></>}</section></div>}
+    {authOpen && <div className="auth-overlay" role="presentation" onMouseDown={event => event.target === event.currentTarget && setAuthOpen(false)}><section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="close-control" onClick={() => setAuthOpen(false)} aria-label="Close account window">×</button><span className="eyebrow">VEXLO ACCOUNT</span><h2 id="auth-title">{user ? `Welcome, ${user.name}` : authMode === 'register' ? 'Create your account.' : 'Good to have you.'}</h2>{user ? <><p>Signed in as {user.email}</p>{user.isAdmin && <a className="admin-entry-link" href={`${import.meta.env.BASE_URL}admin`}>OPEN PRODUCT STUDIO ↗</a>}<button className="checkout-button" onClick={signOut}>SIGN OUT</button></> : <><p>{authMode === 'register' ? 'Join VEXLO to keep your bag and saved pieces.' : 'Sign in to access your bag and saved pieces.'}</p><form className="auth-form" onSubmit={submitAuth}>{authMode === 'register' && <label>YOUR NAME<input autoComplete="name" required maxLength="100" value={authForm.name} onChange={event => setAuthForm({ ...authForm, name: event.target.value })}/></label>}<label>EMAIL ADDRESS<input type="email" autoComplete="email" required value={authForm.email} onChange={event => setAuthForm({ ...authForm, email: event.target.value })}/></label><label>PASSWORD<input type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} minLength="8" required value={authForm.password} onChange={event => setAuthForm({ ...authForm, password: event.target.value })}/></label><button className="checkout-button" type="submit" disabled={authBusy}>{authBusy ? 'PLEASE WAIT…' : authMode === 'register' ? 'CREATE ACCOUNT' : 'SIGN IN'} <span>↗</span></button></form><button className="auth-switch" onClick={() => { setAuthMode(authMode === 'register' ? 'login' : 'register'); setAuthForm({ name: '', email: authForm.email, password: '' }); }}>{authMode === 'register' ? 'Already have an account? Sign in' : 'New to VEXLO? Create an account'}</button></>}</section></div>}
     <div className={`toast ${toastMessage ? 'show' : ''}`} role="status" aria-live="polite">{toastMessage}</div>
   </>;
 }

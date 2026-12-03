@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +35,7 @@ type User struct {
 	Name         string    `gorm:"size:100;not null" json:"name"`
 	Email        string    `gorm:"size:254;not null;uniqueIndex" json:"email"`
 	PasswordHash string    `gorm:"not null" json:"-"`
+	IsAdmin      bool      `gorm:"not null;default:false" json:"isAdmin"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
@@ -102,6 +106,7 @@ type app struct {
 	port         string
 	production   bool
 	passwordCost int
+	uploadDir    string
 }
 
 type apiError struct {
@@ -109,13 +114,15 @@ type apiError struct {
 }
 
 type userResponse struct {
-	ID    uint   `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	ID      uint   `json:"id"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	IsAdmin bool   `json:"isAdmin"`
 }
 
 type productResponse struct {
 	ID          uint           `json:"id"`
+	Slug        string         `json:"slug"`
 	Name        string         `json:"name"`
 	Category    string         `json:"category"`
 	Type        string         `json:"type"`
@@ -132,6 +139,7 @@ type productResponse struct {
 type sizeResponse struct {
 	ID    uint   `json:"id"`
 	Size  string `json:"size"`
+	SKU   string `json:"sku"`
 	Stock int    `json:"stock"`
 }
 
@@ -141,6 +149,26 @@ type cartLineResponse struct {
 	Size      string          `json:"size"`
 	Quantity  int             `json:"quantity"`
 	Product   productResponse `json:"product"`
+}
+
+type adminProductInput struct {
+	Slug        string   `json:"slug"`
+	Name        string   `json:"name"`
+	Category    string   `json:"category"`
+	Type        string   `json:"type"`
+	Description string   `json:"description"`
+	PricePaise  int64    `json:"pricePaise"`
+	Tag         string   `json:"tag"`
+	IsNew       bool     `json:"isNew"`
+	Image       string   `json:"image"`
+	Alt         string   `json:"alt"`
+	Colors      []string `json:"colors"`
+	IsActive    bool     `json:"isActive"`
+	Sizes       []struct {
+		Size  string `json:"size"`
+		SKU   string `json:"sku"`
+		Stock int    `json:"stock"`
+	} `json:"sizes"`
 }
 
 func main() {
@@ -161,7 +189,11 @@ func main() {
 		log.Printf("clean expired sessions: %v", err)
 	}
 
-	app := &app{db: db, port: port, production: strings.EqualFold(env("APP_ENV", "development"), "production"), passwordCost: bcrypt.DefaultCost}
+	uploadDir := env("UPLOAD_DIR", "uploads")
+	if err := os.MkdirAll(uploadDir, 0750); err != nil {
+		log.Fatalf("prepare product image folder: %v", err)
+	}
+	app := &app{db: db, port: port, production: strings.EqualFold(env("APP_ENV", "development"), "production"), passwordCost: bcrypt.DefaultCost, uploadDir: uploadDir}
 	server := &http.Server{
 		Addr:              ":" + port,
 		Handler:           app.routes(),
@@ -190,7 +222,242 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/saved/{productID}", a.saveProduct)
 	mux.HandleFunc("DELETE /api/saved/{productID}", a.unsaveProduct)
 	mux.HandleFunc("POST /api/newsletter", a.subscribeNewsletter)
+	mux.HandleFunc("GET /api/admin/products", a.adminOnly(a.adminListProducts))
+	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.adminCreateProduct))
+	mux.HandleFunc("PUT /api/admin/products/{productID}", a.adminOnly(a.adminUpdateProduct))
+	mux.HandleFunc("DELETE /api/admin/products/{productID}", a.adminOnly(a.adminArchiveProduct))
+	mux.HandleFunc("POST /api/admin/images", a.adminOnly(a.adminUploadImage))
+	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(a.uploadDir))))
 	return securityHeaders(mux)
+}
+
+func (a *app) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := a.currentUser(r)
+		if !ok || !user.IsAdmin {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (a *app) adminListProducts(w http.ResponseWriter, r *http.Request) {
+	var products []Product
+	if err := a.db.Preload("Variants").Order("created_at DESC, id DESC").Find(&products).Error; err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load products")
+		return
+	}
+	response := make([]productResponse, 0, len(products))
+	for _, product := range products {
+		response = append(response, toProductResponse(product))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"products": response})
+}
+
+func (a *app) adminCreateProduct(w http.ResponseWriter, r *http.Request) {
+	var input adminProductInput
+	if !decodeJSON(w, r, &input) || !validAdminProduct(w, &input) {
+		return
+	}
+	product := productFromInput(input)
+	err := a.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&product).Error; err != nil {
+			return err
+		}
+		return a.saveVariants(tx, product.ID, input.Sizes)
+	})
+	if err != nil {
+		if isUniqueConflict(err) {
+			writeError(w, http.StatusConflict, "That product slug or size SKU is already in use")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Could not create product")
+		return
+	}
+	a.adminGetProduct(w, product.ID, http.StatusCreated)
+}
+
+func (a *app) adminUpdateProduct(w http.ResponseWriter, r *http.Request) {
+	productID, ok := adminPathID(w, r)
+	if !ok {
+		return
+	}
+	var input adminProductInput
+	if !decodeJSON(w, r, &input) || !validAdminProduct(w, &input) {
+		return
+	}
+	err := a.db.Transaction(func(tx *gorm.DB) error {
+		var product Product
+		if err := tx.First(&product, productID).Error; err != nil {
+			return err
+		}
+		updated := productFromInput(input)
+		updated.ID = product.ID
+		if err := tx.Model(&product).Select("Slug", "Name", "Category", "Type", "Description", "PricePaise", "Tag", "IsNew", "Image", "Alt", "Colors", "IsActive").Updates(&updated).Error; err != nil {
+			return err
+		}
+		return a.saveVariants(tx, product.ID, input.Sizes)
+	})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			writeError(w, http.StatusNotFound, "Product not found")
+		} else if isUniqueConflict(err) {
+			writeError(w, http.StatusConflict, "That product slug or size SKU is already in use")
+		} else {
+			writeError(w, http.StatusInternalServerError, "Could not update product")
+		}
+		return
+	}
+	a.adminGetProduct(w, uint(productID), http.StatusOK)
+}
+
+func (a *app) adminArchiveProduct(w http.ResponseWriter, r *http.Request) {
+	productID, ok := adminPathID(w, r)
+	if !ok {
+		return
+	}
+	result := a.db.Model(&Product{}).Where("id = ?", productID).Update("is_active", false)
+	if result.Error != nil {
+		writeError(w, http.StatusInternalServerError, "Could not archive product")
+		return
+	}
+	if result.RowsAffected == 0 {
+		writeError(w, http.StatusNotFound, "Product not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) adminGetProduct(w http.ResponseWriter, productID uint, status int) {
+	var product Product
+	if err := a.db.Preload("Variants").First(&product, productID).Error; err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load saved product")
+		return
+	}
+	writeJSON(w, status, toProductResponse(product))
+}
+
+func (a *app) adminUploadImage(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "Choose an image smaller than 8 MB")
+		return
+	}
+	file, _, err := r.FormFile("image")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Choose an image file")
+		return
+	}
+	defer file.Close()
+	content := make([]byte, 512)
+	n, readErr := file.Read(content)
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		writeError(w, http.StatusBadRequest, "Could not read image")
+		return
+	}
+	contentType, _, _ := mime.ParseMediaType(http.DetectContentType(content[:n]))
+	extensions := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+	extension, allowed := extensions[contentType]
+	if !allowed {
+		writeError(w, http.StatusBadRequest, "Use a JPG, PNG, or WebP image")
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not process image")
+		return
+	}
+	randomName := make([]byte, 16)
+	if _, err := rand.Read(randomName); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not save image")
+		return
+	}
+	filename := hex.EncodeToString(randomName) + extension
+	destination, err := os.OpenFile(filepath.Join(a.uploadDir, filename), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0640)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not save image")
+		return
+	}
+	defer destination.Close()
+	if _, err := io.Copy(destination, file); err != nil {
+		_ = os.Remove(filepath.Join(a.uploadDir, filename))
+		writeError(w, http.StatusInternalServerError, "Could not save image")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"url": "/uploads/" + filename})
+}
+
+func validAdminProduct(w http.ResponseWriter, input *adminProductInput) bool {
+	input.Slug = strings.ToLower(strings.TrimSpace(input.Slug))
+	input.Name = strings.TrimSpace(input.Name)
+	input.Category = strings.TrimSpace(input.Category)
+	if !validSlug(input.Slug) || input.Name == "" || len(input.Name) > 180 || input.Category == "" || len(input.Category) > 80 || input.PricePaise <= 0 || len(input.Sizes) == 0 {
+		writeError(w, http.StatusBadRequest, "Enter a product name, valid URL slug, category, price, and at least one size")
+		return false
+	}
+	if len(input.Type) > 180 || len(input.Tag) > 40 || len(input.Image) > 500 || len(input.Alt) > 250 || len(input.Colors) > 10 || len(input.Sizes) > 20 {
+		writeError(w, http.StatusBadRequest, "Some product details exceed the allowed length")
+		return false
+	}
+	if input.Image != "" && !strings.HasPrefix(input.Image, "https://") && !strings.HasPrefix(input.Image, "/uploads/") {
+		writeError(w, http.StatusBadRequest, "Use an https image URL or upload an image")
+		return false
+	}
+	seen := map[string]bool{}
+	for _, size := range input.Sizes {
+		key := strings.ToUpper(strings.TrimSpace(size.Size))
+		if key == "" || len(key) > 12 || seen[key] || size.Stock < 0 || len(size.SKU) > 80 {
+			writeError(w, http.StatusBadRequest, "Check the size rows: sizes must be unique and stock cannot be negative")
+			return false
+		}
+		seen[key] = true
+	}
+	return true
+}
+
+func (a *app) saveVariants(tx *gorm.DB, productID uint, sizes []struct {
+	Size  string `json:"size"`
+	SKU   string `json:"sku"`
+	Stock int    `json:"stock"`
+}) error {
+	if err := tx.Model(&ProductVariant{}).Where("product_id = ?", productID).Update("stock", 0).Error; err != nil {
+		return err
+	}
+	for _, size := range sizes {
+		variant := ProductVariant{ProductID: productID, Size: strings.ToUpper(strings.TrimSpace(size.Size)), SKU: strings.TrimSpace(size.SKU), Stock: size.Stock}
+		if variant.SKU == "" {
+			variant.SKU = fmt.Sprintf("VXL-%d-%s", productID, strings.ReplaceAll(variant.Size, " ", "-"))
+		}
+		if err := tx.Where("product_id = ? AND size = ?", productID, variant.Size).Assign(map[string]any{"sku": variant.SKU, "stock": variant.Stock}).FirstOrCreate(&variant).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func productFromInput(input adminProductInput) Product {
+	return Product{Slug: input.Slug, Name: input.Name, Category: input.Category, Type: strings.TrimSpace(input.Type), Description: strings.TrimSpace(input.Description), PricePaise: input.PricePaise, Tag: strings.TrimSpace(input.Tag), IsNew: input.IsNew, Image: strings.TrimSpace(input.Image), Alt: strings.TrimSpace(input.Alt), Colors: input.Colors, IsActive: input.IsActive}
+}
+
+func adminPathID(w http.ResponseWriter, r *http.Request) (uint, bool) {
+	id, err := strconv.ParseUint(r.PathValue("productID"), 10, 32)
+	if err != nil || id == 0 {
+		writeError(w, http.StatusBadRequest, "Invalid product")
+		return 0, false
+	}
+	return uint(id), true
+}
+
+func validSlug(slug string) bool {
+	if slug == "" || len(slug) > 120 {
+		return false
+	}
+	for _, character := range slug {
+		if (character < 'a' || character > 'z') && (character < '0' || character > '9') && character != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -266,7 +533,7 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Account was created, but sign-in failed. Please log in")
 		return
 	}
-	writeJSON(w, http.StatusCreated, userResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	writeJSON(w, http.StatusCreated, userResponse{ID: user.ID, Name: user.Name, Email: user.Email, IsAdmin: user.IsAdmin})
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +554,7 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not sign in")
 		return
 	}
-	writeJSON(w, http.StatusOK, userResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	writeJSON(w, http.StatusOK, userResponse{ID: user.ID, Name: user.Name, Email: user.Email, IsAdmin: user.IsAdmin})
 }
 
 func (a *app) logout(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +572,7 @@ func (a *app) me(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "Sign in to continue")
 		return
 	}
-	writeJSON(w, http.StatusOK, userResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	writeJSON(w, http.StatusOK, userResponse{ID: user.ID, Name: user.Name, Email: user.Email, IsAdmin: user.IsAdmin})
 }
 
 func (a *app) getCart(w http.ResponseWriter, r *http.Request) {
@@ -547,9 +814,9 @@ func (a *app) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {
 }
 
 func toProductResponse(product Product) productResponse {
-	response := productResponse{ID: product.ID, Name: product.Name, Category: product.Category, Type: product.Type, Description: product.Description, PricePaise: product.PricePaise, Tag: product.Tag, IsNew: product.IsNew, Image: product.Image, Alt: product.Alt, Colors: product.Colors, Sizes: make([]sizeResponse, 0, len(product.Variants))}
+	response := productResponse{ID: product.ID, Slug: product.Slug, Name: product.Name, Category: product.Category, Type: product.Type, Description: product.Description, PricePaise: product.PricePaise, Tag: product.Tag, IsNew: product.IsNew, Image: product.Image, Alt: product.Alt, Colors: product.Colors, Sizes: make([]sizeResponse, 0, len(product.Variants))}
 	for _, variant := range product.Variants {
-		response.Sizes = append(response.Sizes, sizeResponse{ID: variant.ID, Size: variant.Size, Stock: variant.Stock})
+		response.Sizes = append(response.Sizes, sizeResponse{ID: variant.ID, Size: variant.Size, SKU: variant.SKU, Stock: variant.Stock})
 	}
 	return response
 }

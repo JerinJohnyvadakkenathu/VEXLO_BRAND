@@ -43,6 +43,20 @@ VALUES (PRODUCT_ID, 'M', 'YOUR-SKU-M', 0, NOW(), NOW());
 
 Only active products appear in the shop. Categories control the shop filters, such as `T-shirts`, `Hoodies`, or `Sweatshirts`. Product images can be a full image URL.
 
+## Private product studio
+
+1. Create your customer account from the storefront.
+2. In PowerShell, open the database with `psql -U postgres -d vexlo_store`.
+3. Privately grant your account admin access (use the email you registered with):
+
+   ```sql
+   UPDATE users SET is_admin = TRUE WHERE email = 'your-email@example.com';
+   ```
+
+4. Sign out and back in, then open the account menu and choose **Open Product Studio**. The page is at `/VEXLO_BRAND/admin` in local Vite and `/admin` when hosted at a domain root.
+
+Only accounts explicitly marked as admins in the database can load the catalog manager or use its API. Other visitors see a not-found page, and customer registration never grants admin access. The studio lets you create/edit product details and size stock, publish or draft products, archive them, and upload JPG, PNG, or WebP images up to 8 MB. Local uploads are stored under `backend/uploads/` and are excluded from Git. Keep that folder on persistent storage when hosting, or set `UPLOAD_DIR` to a persistent folder.
+
 ## API scope
 
 The current backend supports products and size stock, account registration and login, cookie sessions, saved pieces, the cart, and newsletter signups. Passwords are hashed and session tokens are stored as hashes. Online payment, shipping calculation, order processing, and email delivery need to be connected when those providers and policies are chosen.
