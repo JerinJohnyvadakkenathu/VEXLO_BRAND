@@ -1,0 +1,9 @@
+{
+  "name": "vexlo-storefront",
+  "version": "1.0.0",
+  "private": true,
+  "description": "VEXLO clothing storefront frontend",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
