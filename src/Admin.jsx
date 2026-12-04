@@ -16,6 +16,8 @@ const inr = paise => new Intl.NumberFormat('en-IN', { style: 'currency', currenc
 
 export default function Admin() {
   const [products, setProducts] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [finance, setFinance] = useState({ orderCount: 0, paidOrders: 0, pendingOrders: 0, paidTotalPaise: 0 });
   const [ready, setReady] = useState(false);
   const [denied, setDenied] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -28,6 +30,9 @@ export default function Admin() {
     try {
       const response = await adminApi('/admin/products');
       setProducts(response.products || []);
+      const [customerResponse, financeResponse] = await Promise.all([adminApi('/admin/users'), adminApi('/admin/finance')]);
+      setCustomers(customerResponse.users || []);
+      setFinance(financeResponse);
     } catch {
       // Fail closed: don't render admin controls if access can't be confirmed.
       setDenied(true);
@@ -73,6 +78,14 @@ export default function Admin() {
     catch (error) { setNotice(error.message); }
   }
 
+  async function setCustomerSuspended(customer) {
+    try {
+      await adminApi(`/admin/users/${customer.id}`, { method: 'PATCH', body: JSON.stringify({ suspended: !customer.isSuspended }) });
+      setCustomers(current => current.map(item => item.id === customer.id ? { ...item, isSuspended: !item.isSuspended } : item));
+      setNotice(customer.isSuspended ? 'Customer account restored.' : 'Customer sessions revoked and account suspended.');
+    } catch (error) { setNotice(error.message); }
+  }
+
   if (!ready) return <div className="admin-gate">Checking access…</div>;
   if (denied) return <main className="admin-gate"><img src={brandLogo} alt="VEXLO"/><span>404 / PAGE NOT FOUND</span><h1>This page isn’t available.</h1><p>Return to the VEXLO storefront.</p><a href={import.meta.env.BASE_URL}>BACK TO VEXLO ↗</a></main>;
 
@@ -80,6 +93,7 @@ export default function Admin() {
     <header className="admin-topbar"><a href={import.meta.env.BASE_URL} aria-label="Back to storefront"><img src={brandLogo} alt="VEXLO Apparel"/></a><div><span>PRIVATE WORKSPACE</span><a href={import.meta.env.BASE_URL}>VIEW STOREFRONT ↗</a></div></header>
     <div className="admin-content">
       <div className="admin-heading"><div><span className="admin-kicker">VEXLO / MERCHANDISE</span><h1>Product <em>studio.</em></h1><p>Manage your first collection, product details, and size stock.</p></div><div className="admin-total"><b>{String(products.length).padStart(2, '0')}</b><span>PRODUCTS</span></div></div>
+      <section className="admin-finance"><div><span>ORDERS</span><b>{finance.orderCount}</b></div><div><span>AWAITING PAYMENT</span><b>{finance.pendingOrders}</b></div><div><span>PAID ORDERS</span><b>{finance.paidOrders}</b></div><div><span>PAID TOTAL</span><b>{inr(finance.paidTotalPaise)}</b></div><small>Totals update from recorded orders. Online payments are not connected yet.</small></section>
       {notice && <div className="admin-notice" role="status">{notice}<button type="button" onClick={() => setNotice('')}>×</button></div>}
       <section className="admin-editor"><div className="admin-section-head"><div><span className="admin-kicker">{editing ? 'EDIT PRODUCT' : 'NEW PRODUCT'}</span><h2>{editing ? 'Refine the details.' : 'Add a new piece.'}</h2></div>{editing && <button className="admin-text-button" type="button" onClick={startNew}>CANCEL EDITING</button>}</div>
         <form onSubmit={saveProduct}>
@@ -100,6 +114,9 @@ export default function Admin() {
           <div className="admin-publish-options"><label><input type="checkbox" checked={form.isNew} onChange={e => update('isNew', e.target.checked)}/> Mark as new</label><label><input type="checkbox" checked={form.isActive} onChange={e => update('isActive', e.target.checked)}/> Show on storefront</label></div>
           <button className="admin-save" type="submit" disabled={busy || imageBusy}>{busy ? 'SAVING…' : editing ? 'SAVE PRODUCT' : 'CREATE PRODUCT'} <span>↗</span></button>
         </form>
+      </section>
+      <section className="admin-inventory"><div className="admin-section-head"><div><span className="admin-kicker">CUSTOMER ACCOUNTS</span><h2>Customer management.</h2></div><span className="admin-total">{customers.length} USERS</span></div>
+        {customers.length ? <div className="admin-product-list">{customers.map(customer => <article className="admin-product-row" key={customer.id}><div className="admin-product-title"><strong>{customer.name}</strong><span>{customer.email} · {customer.orderCount} paid orders · {inr(customer.totalSpentPaise)}</span></div><span className={`admin-status ${!customer.isSuspended ? 'published' : ''}`}>{customer.isSuspended ? 'SUSPENDED' : 'ACTIVE'}</span><div className="admin-row-actions"><button type="button" onClick={() => setCustomerSuspended(customer)}>{customer.isSuspended ? 'RESTORE' : 'SUSPEND'}</button></div></article>)}</div> : <div className="admin-empty">No customer accounts yet.</div>}
       </section>
       <section className="admin-inventory"><div className="admin-section-head"><div><span className="admin-kicker">CURRENT CATALOG</span><h2>Your products.</h2></div><button type="button" className="admin-text-button" onClick={startNew}>＋ ADD PRODUCT</button></div>
         {products.length ? <div className="admin-product-list">{products.map(item => <article className="admin-product-row" key={item.id}><div className="admin-product-thumb">{item.image && <img src={item.image} alt=""/>}</div><div className="admin-product-title"><strong>{item.name}</strong><span>{item.category} · {inr(item.pricePaise)}</span></div><div className="admin-product-stock">{item.sizes.map(size => <span key={size.id}>{size.size} <b>{size.stock}</b></span>)}</div><span className={`admin-status ${item.isActive ? 'published' : ''}`}>{item.isActive ? 'LIVE' : 'DRAFT'}</span><div className="admin-row-actions"><button type="button" onClick={() => startEdit(item)}>EDIT</button><button type="button" onClick={() => archiveProduct(item)} disabled={!item.isActive}>ARCHIVE</button></div></article>)}</div> : <div className="admin-empty">Your product list is empty. Add your first piece above.</div>}

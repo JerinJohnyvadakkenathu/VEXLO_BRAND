@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"mime"
 	"net"
 	"net/http"
 	"net/mail"
+	"net/smtp"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -31,13 +34,15 @@ const sessionCookieName = "vexlo_session"
 const sessionDuration = 30 * 24 * time.Hour
 
 type User struct {
-	ID           uint      `gorm:"primaryKey" json:"id"`
-	Name         string    `gorm:"size:100;not null" json:"name"`
-	Email        string    `gorm:"size:254;not null;uniqueIndex" json:"email"`
-	PasswordHash string    `gorm:"not null" json:"-"`
-	IsAdmin      bool      `gorm:"not null;default:false" json:"isAdmin"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID            uint      `gorm:"primaryKey" json:"id"`
+	Name          string    `gorm:"size:100;not null" json:"name"`
+	Email         string    `gorm:"size:254;not null;uniqueIndex" json:"email"`
+	PasswordHash  string    `gorm:"not null" json:"-"`
+	IsAdmin       bool      `gorm:"not null;default:false" json:"isAdmin"`
+	IsSuspended   bool      `gorm:"not null;default:false" json:"isSuspended"`
+	EmailVerified bool      `gorm:"not null;default:false" json:"emailVerified"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 type Session struct {
@@ -45,6 +50,15 @@ type Session struct {
 	TokenHash string    `gorm:"size:64;not null;uniqueIndex"`
 	UserID    uint      `gorm:"not null;index"`
 	ExpiresAt time.Time `gorm:"not null;index"`
+	CreatedAt time.Time
+}
+
+type EmailVerification struct {
+	ID        uint      `gorm:"primaryKey"`
+	UserID    uint      `gorm:"not null;uniqueIndex"`
+	CodeHash  string    `gorm:"not null"`
+	ExpiresAt time.Time `gorm:"not null;index"`
+	Attempts  int       `gorm:"not null;default:0"`
 	CreatedAt time.Time
 }
 
@@ -101,12 +115,23 @@ type NewsletterSubscriber struct {
 	CreatedAt time.Time
 }
 
+type Order struct {
+	ID            uint   `gorm:"primaryKey"`
+	UserID        uint   `gorm:"not null;index"`
+	TotalPaise    int64  `gorm:"not null;default:0"`
+	PaymentStatus string `gorm:"size:30;not null;default:pending"`
+	Status        string `gorm:"size:30;not null;default:new"`
+	CreatedAt     time.Time
+}
+
 type app struct {
-	db           *gorm.DB
-	port         string
-	production   bool
-	passwordCost int
-	uploadDir    string
+	db            *gorm.DB
+	port          string
+	production    bool
+	passwordCost  int
+	uploadDir     string
+	loginMu       sync.Mutex
+	loginFailures map[string][]time.Time
 }
 
 type apiError struct {
@@ -182,7 +207,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("connect to PostgreSQL: %v", err)
 	}
-	if err := db.AutoMigrate(&User{}, &Session{}, &Product{}, &ProductVariant{}, &CartItem{}, &SavedItem{}, &NewsletterSubscriber{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Session{}, &EmailVerification{}, &Product{}, &ProductVariant{}, &CartItem{}, &SavedItem{}, &NewsletterSubscriber{}, &Order{}); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
 	if err := db.Exec("DELETE FROM sessions WHERE expires_at < ?", time.Now()).Error; err != nil {
@@ -193,7 +218,7 @@ func main() {
 	if err := os.MkdirAll(uploadDir, 0750); err != nil {
 		log.Fatalf("prepare product image folder: %v", err)
 	}
-	app := &app{db: db, port: port, production: strings.EqualFold(env("APP_ENV", "development"), "production"), passwordCost: bcrypt.DefaultCost, uploadDir: uploadDir}
+	app := &app{db: db, port: port, production: strings.EqualFold(env("APP_ENV", "development"), "production"), passwordCost: bcrypt.DefaultCost, uploadDir: uploadDir, loginFailures: make(map[string][]time.Time)}
 	server := &http.Server{
 		Addr:              ":" + port,
 		Handler:           app.routes(),
@@ -211,6 +236,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("GET /api/products", a.listProducts)
 	mux.HandleFunc("POST /api/auth/register", a.register)
+	mux.HandleFunc("POST /api/auth/verify-email", a.verifyEmail)
+	mux.HandleFunc("POST /api/auth/resend-verification", a.resendVerification)
 	mux.HandleFunc("POST /api/auth/login", a.login)
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/auth/me", a.me)
@@ -227,6 +254,9 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("PUT /api/admin/products/{productID}", a.adminOnly(a.adminUpdateProduct))
 	mux.HandleFunc("DELETE /api/admin/products/{productID}", a.adminOnly(a.adminArchiveProduct))
 	mux.HandleFunc("POST /api/admin/images", a.adminOnly(a.adminUploadImage))
+	mux.HandleFunc("GET /api/admin/users", a.adminOnly(a.adminListUsers))
+	mux.HandleFunc("PATCH /api/admin/users/{userID}", a.adminOnly(a.adminSetUserStatus))
+	mux.HandleFunc("GET /api/admin/finance", a.adminOnly(a.adminFinanceSummary))
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(a.uploadDir))))
 	return securityHeaders(mux)
 }
@@ -387,6 +417,79 @@ func (a *app) adminUploadImage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"url": "/uploads/" + filename})
 }
 
+func (a *app) adminListUsers(w http.ResponseWriter, r *http.Request) {
+	var users []User
+	if err := a.db.Order("created_at DESC").Find(&users).Error; err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not load customers")
+		return
+	}
+	type row struct {
+		ID              uint      `json:"id"`
+		Name            string    `json:"name"`
+		Email           string    `json:"email"`
+		IsSuspended     bool      `json:"isSuspended"`
+		CreatedAt       time.Time `json:"createdAt"`
+		OrderCount      int64     `json:"orderCount"`
+		TotalSpentPaise int64     `json:"totalSpentPaise"`
+	}
+	response := make([]row, 0, len(users))
+	for _, user := range users {
+		var count, total int64
+		a.db.Model(&Order{}).Where("user_id = ? AND payment_status = ?", user.ID, "paid").Count(&count)
+		a.db.Model(&Order{}).Where("user_id = ? AND payment_status = ?", user.ID, "paid").Select("COALESCE(SUM(total_paise), 0)").Scan(&total)
+		response = append(response, row{ID: user.ID, Name: user.Name, Email: user.Email, IsSuspended: user.IsSuspended, CreatedAt: user.CreatedAt, OrderCount: count, TotalSpentPaise: total})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": response})
+}
+
+func (a *app) adminFinanceSummary(w http.ResponseWriter, r *http.Request) {
+	var summary struct {
+		OrderCount     int64 `json:"orderCount"`
+		PaidOrders     int64 `json:"paidOrders"`
+		PendingOrders  int64 `json:"pendingOrders"`
+		PaidTotalPaise int64 `json:"paidTotalPaise"`
+	}
+	if err := a.db.Model(&Order{}).Count(&summary.OrderCount).Error; err != nil {
+		writeError(w, 500, "Could not load order summary")
+		return
+	}
+	a.db.Model(&Order{}).Where("payment_status = ?", "paid").Count(&summary.PaidOrders)
+	a.db.Model(&Order{}).Where("payment_status = ?", "pending").Count(&summary.PendingOrders)
+	a.db.Model(&Order{}).Where("payment_status = ?", "paid").Select("COALESCE(SUM(total_paise), 0)").Scan(&summary.PaidTotalPaise)
+	writeJSON(w, http.StatusOK, summary)
+}
+
+func (a *app) adminSetUserStatus(w http.ResponseWriter, r *http.Request) {
+	userID, err := strconv.ParseUint(r.PathValue("userID"), 10, 32)
+	if err != nil || userID == 0 {
+		writeError(w, http.StatusBadRequest, "Invalid customer")
+		return
+	}
+	var input struct {
+		Suspended bool `json:"suspended"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	var target User
+	if err := a.db.First(&target, userID).Error; err != nil {
+		writeError(w, http.StatusNotFound, "Customer not found")
+		return
+	}
+	if target.IsAdmin {
+		writeError(w, http.StatusConflict, "Admin accounts cannot be suspended here")
+		return
+	}
+	if err := a.db.Model(&target).Update("is_suspended", input.Suspended).Error; err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not update customer")
+		return
+	}
+	if input.Suspended {
+		_ = a.db.Where("user_id = ?", target.ID).Delete(&Session{}).Error
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func validAdminProduct(w http.ResponseWriter, input *adminProductInput) bool {
 	input.Slug = strings.ToLower(strings.TrimSpace(input.Slug))
 	input.Name = strings.TrimSpace(input.Name)
@@ -520,7 +623,34 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := User{Name: input.Name, Email: input.Email, PasswordHash: string(hash)}
-	if err := a.db.Create(&user).Error; err != nil {
+	user.IsAdmin = strings.EqualFold(input.Email, strings.TrimSpace(env("ADMIN_EMAIL", ""))) && input.Email != ""
+	code, err := verificationCode()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not create verification code")
+		return
+	}
+	codeHash, err := bcrypt.GenerateFromPassword([]byte(code), a.passwordCost)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not create verification code")
+		return
+	}
+	if err := a.sendVerificationEmail(user.Email, code); err != nil {
+		log.Printf("send verification email: %v", err)
+		if strings.Contains(err.Error(), "SMTP configuration") {
+			writeError(w, http.StatusServiceUnavailable, "Email verification is not configured. Check the SMTP settings in backend/.env and restart the backend.")
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "Could not send the verification email. Check that SMTP_USERNAME matches the Google account that created the App Password, and that SMTP_PASSWORD contains the new 16-character password.")
+		}
+		return
+	}
+	verification := EmailVerification{CodeHash: string(codeHash), ExpiresAt: time.Now().Add(10 * time.Minute)}
+	if err := a.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&user).Error; err != nil {
+			return err
+		}
+		verification.UserID = user.ID
+		return tx.Create(&verification).Error
+	}); err != nil {
 		if isUniqueConflict(err) {
 			writeError(w, http.StatusConflict, "An account with this email already exists")
 			return
@@ -528,15 +658,137 @@ func (a *app) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Could not create account")
 		return
 	}
-	if err := a.createSession(w, user); err != nil {
-		_ = a.db.Delete(&user).Error
-		writeError(w, http.StatusInternalServerError, "Account was created, but sign-in failed. Please log in")
+	writeJSON(w, http.StatusCreated, map[string]any{"verificationRequired": true, "email": user.Email})
+}
+
+func (a *app) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if !decodeJSON(w, r, &input) {
 		return
 	}
-	writeJSON(w, http.StatusCreated, userResponse{ID: user.ID, Name: user.Name, Email: user.Email, IsAdmin: user.IsAdmin})
+	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
+	input.Code = strings.TrimSpace(input.Code)
+	if !validEmail(input.Email) || len(input.Code) != 6 {
+		writeError(w, http.StatusBadRequest, "Enter the six-digit code sent to your email")
+		return
+	}
+	var user User
+	if err := a.db.Where("email = ?", input.Email).First(&user).Error; err != nil {
+		writeError(w, http.StatusBadRequest, "That code is invalid or expired. Request a new one.")
+		return
+	}
+	if user.EmailVerified {
+		writeError(w, http.StatusConflict, "This email is already verified. Please sign in.")
+		return
+	}
+	var verification EmailVerification
+	if err := a.db.Where("user_id = ?", user.ID).First(&verification).Error; err != nil || time.Now().After(verification.ExpiresAt) || verification.Attempts >= 5 {
+		writeError(w, http.StatusBadRequest, "That code is invalid or expired. Request a new one.")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(verification.CodeHash), []byte(input.Code)) != nil {
+		_ = a.db.Model(&verification).UpdateColumn("attempts", gorm.Expr("attempts + 1")).Error
+		writeError(w, http.StatusBadRequest, "That code is invalid or expired. Request a new one.")
+		return
+	}
+	if err := a.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&user).Update("email_verified", true).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&verification).Error
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not verify your email")
+		return
+	}
+	user.EmailVerified = true
+	if err := a.createSession(w, user); err != nil {
+		writeError(w, http.StatusInternalServerError, "Email verified, but sign-in failed. Please sign in")
+		return
+	}
+	writeJSON(w, http.StatusOK, userResponse{ID: user.ID, Name: user.Name, Email: user.Email, IsAdmin: user.IsAdmin})
+}
+
+func (a *app) resendVerification(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Email string `json:"email"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
+	var user User
+	if !validEmail(input.Email) || a.db.Where("email = ?", input.Email).First(&user).Error != nil || user.EmailVerified {
+		writeJSON(w, http.StatusOK, map[string]string{"message": "If the account needs verification, a new code has been sent."})
+		return
+	}
+	code, err := verificationCode()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not create verification code")
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(code), a.passwordCost)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not create verification code")
+		return
+	}
+	verification := EmailVerification{UserID: user.ID, CodeHash: string(hash), ExpiresAt: time.Now().Add(10 * time.Minute)}
+	if err := a.db.Where("user_id = ?", user.ID).Assign(verification).FirstOrCreate(&verification).Error; err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not prepare a new verification code")
+		return
+	}
+	if err := a.sendVerificationEmail(user.Email, code); err != nil {
+		log.Printf("resend verification email: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "Could not send the email right now. Please try again later.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "If the account needs verification, a new code has been sent."})
+}
+
+func verificationCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%06d", n.Int64()), nil
+}
+
+func (a *app) sendVerificationEmail(to, code string) error {
+	host := strings.TrimSpace(env("SMTP_HOST", ""))
+	port := strings.TrimSpace(env("SMTP_PORT", "587"))
+	username := strings.TrimSpace(env("SMTP_USERNAME", ""))
+	password := strings.ReplaceAll(strings.TrimSpace(os.Getenv("SMTP_PASSWORD")), " ", "")
+	from := strings.TrimSpace(env("SMTP_FROM", username))
+	if host == "" || username == "" || password == "" || from == "" {
+		return errors.New("SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, and SMTP_FROM must be configured")
+	}
+	fromAddress, err := mail.ParseAddress(from)
+	if err != nil || fromAddress.Address != from {
+		return errors.New("SMTP_FROM must be a valid email address")
+	}
+	toAddress, err := mail.ParseAddress(to)
+	if err != nil {
+		return err
+	}
+	message := "To: " + toAddress.Address + "\r\n" +
+		"From: " + fromAddress.String() + "\r\n" +
+		"Subject: Your VEXLO verification code\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" +
+		"Your VEXLO email verification code is " + code + ".\r\n\r\nIt expires in 10 minutes. If you did not create a VEXLO account, you can ignore this email.\r\n"
+	return smtp.SendMail(net.JoinHostPort(host, port), smtp.PlainAuth("", username, password, host), fromAddress.Address, []string{toAddress.Address}, []byte(message))
 }
 
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
+	clientIP, _, splitErr := net.SplitHostPort(r.RemoteAddr)
+	if splitErr != nil {
+		clientIP = r.RemoteAddr
+	}
+	if !a.loginAllowed(clientIP) {
+		writeError(w, http.StatusTooManyRequests, "Too many sign-in attempts. Try again in 15 minutes.")
+		return
+	}
 	var input struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
@@ -547,9 +799,19 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	var user User
 	err := a.db.Where("email = ?", strings.ToLower(strings.TrimSpace(input.Email))).First(&user).Error
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)) != nil {
+		a.noteLoginFailure(clientIP)
 		writeError(w, http.StatusUnauthorized, "Email or password is incorrect")
 		return
 	}
+	if user.IsSuspended {
+		writeError(w, http.StatusForbidden, "This account is temporarily unavailable")
+		return
+	}
+	if !user.EmailVerified {
+		writeError(w, http.StatusForbidden, "Verify your email before signing in. Check your inbox for the six-digit code.")
+		return
+	}
+	a.clearLoginFailures(clientIP)
 	if err := a.createSession(w, user); err != nil {
 		writeError(w, http.StatusInternalServerError, "Could not sign in")
 		return
@@ -801,7 +1063,34 @@ func (a *app) currentUser(r *http.Request) (User, bool) {
 	if err := a.db.First(&user, session.UserID).Error; err != nil {
 		return User{}, false
 	}
+	if user.IsSuspended {
+		return User{}, false
+	}
 	return user, true
+}
+
+func (a *app) loginAllowed(ip string) bool {
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	now := time.Now()
+	recent := make([]time.Time, 0, 5)
+	for _, attempt := range a.loginFailures[ip] {
+		if now.Sub(attempt) < 15*time.Minute {
+			recent = append(recent, attempt)
+		}
+	}
+	a.loginFailures[ip] = recent
+	return len(recent) < 5
+}
+func (a *app) noteLoginFailure(ip string) {
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	a.loginFailures[ip] = append(a.loginFailures[ip], time.Now())
+}
+func (a *app) clearLoginFailures(ip string) {
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	delete(a.loginFailures, ip)
 }
 
 func (a *app) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {

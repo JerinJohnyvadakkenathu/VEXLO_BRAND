@@ -57,8 +57,18 @@ Only active products appear in the shop. Categories control the shop filters, su
 
 Only accounts explicitly marked as admins in the database can load the catalog manager or use its API. Other visitors see a not-found page, and customer registration never grants admin access. The studio lets you create/edit product details and size stock, publish or draft products, archive them, and upload JPG, PNG, or WebP images up to 8 MB. Local uploads are stored under `backend/uploads/` and are excluded from Git. Keep that folder on persistent storage when hosting, or set `UPLOAD_DIR` to a persistent folder.
 
+The admin area also lists customer accounts and paid-order totals, and lets you suspend or restore a customer. Sign-in is limited to five failed attempts per client IP in a 15-minute window. This in-memory limit is a basic local safeguard; production should add a shared rate limiter when running multiple API instances.
+
+## Social links
+
+Copy `.env.example` to `.env.local` and add the real Instagram, Facebook, or YouTube profile URLs. Vite reads these when it starts; only configured links are shown in the storefront footer. `.env.local` is ignored by Git.
+
 ## API scope
 
-The current backend supports products and size stock, account registration and login, cookie sessions, saved pieces, the cart, and newsletter signups. Passwords are hashed and session tokens are stored as hashes. Online payment, shipping calculation, order processing, and email delivery need to be connected when those providers and policies are chosen.
+The current backend supports products and size stock, email-verified account registration and login, cookie sessions, saved pieces, the cart, and newsletter signups. Passwords and verification codes are hashed, and session tokens are stored as hashes. Online payment, shipping calculation, and order processing need to be connected when those providers and policies are chosen.
 
 GitHub Pages can host the static frontend but not this Go API. The functional shop needs the API and site deployed together behind a server that routes `/api` requests to Go.
+
+## Email verification
+
+New accounts receive a six-digit email code that expires after 10 minutes. Configure `backend/.env` with an SMTP host, port, username, password, and sender before restarting the Go API. For Gmail, enable 2-Step Verification and use a Gmail App Password as `SMTP_PASSWORD`; do not use your regular account password. The configured `ADMIN_EMAIL` receives admin access only after registering and verifying that address. Local accounts and data were cleared for the fresh signup flow.
