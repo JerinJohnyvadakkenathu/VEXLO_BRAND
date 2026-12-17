@@ -29,7 +29,7 @@ jobs:
         run: npm ci
       - name: Build React app
         env:
-          VITE_API_BASE_URL: https://handsome-motivation-production-736bb1bb.up.railway.app
+          VITE_API_BASE_URL: https://handsome-motivation-production-736bb1bb.up.railway.app/api
         run: npm run build
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

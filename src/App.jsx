@@ -3,7 +3,8 @@ import brandLogo from '../assets/vexlo-apparel-logo.png';
 
 const currencyFormatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const money = paise => currencyFormatter.format(Number(paise || 0) / 100);
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+const configuredApiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+const API_BASE = configuredApiBase.endsWith('/api') ? configuredApiBase : `${configuredApiBase}/api`;
 const API_ORIGIN = API_BASE.startsWith('http') ? new URL(API_BASE).origin : '';
 const photo = (image, width = 900) => {
   if (!image) return '';
