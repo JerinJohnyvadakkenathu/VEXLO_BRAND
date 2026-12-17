@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  base: '/VEXLO_BRAND/',
+  base: '/',
   server: {
     proxy: {
       '/api': 'https://vexlo-brand-production.up.railway.app',
