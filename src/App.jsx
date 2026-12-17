@@ -6,10 +6,12 @@ const money = paise => currencyFormatter.format(Number(paise || 0) / 100);
 const photo = (image, width = 900) => image?.startsWith('http') || image?.startsWith('/') ? image : image ? `https://images.unsplash.com/${image}?auto=format&fit=crop&w=${width}&q=84` : '';
 const socials = [['INSTAGRAM', import.meta.env.VITE_INSTAGRAM_URL], ['FACEBOOK', import.meta.env.VITE_FACEBOOK_URL], ['YOUTUBE', import.meta.env.VITE_YOUTUBE_URL]].filter(([, url]) => url);
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+
 async function api(path, options = {}) {
   let response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       credentials: 'include',
       ...options,
       headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },

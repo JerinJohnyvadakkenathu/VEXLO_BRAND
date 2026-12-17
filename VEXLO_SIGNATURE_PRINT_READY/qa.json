@@ -1,0 +1,46 @@
+{
+  "source_dimensions_px": [
+    1086,
+    1448
+  ],
+  "source_mode": "RGBA",
+  "source_alpha_bbox": [
+    60,
+    27,
+    1074,
+    1448
+  ],
+  "source_project_copy_matches_upload": true,
+  "final_dimensions_px": [
+    4260,
+    6000
+  ],
+  "final_mode": "RGBA",
+  "final_dpi": [
+    299.9994,
+    299.9994
+  ],
+  "final_alpha_bbox": [
+    289,
+    1305,
+    4022,
+    4590
+  ],
+  "transparent_pixels": 20296621,
+  "nonzero_rgb_pixels_under_zero_alpha": 0,
+  "final_png_bytes": 8512396,
+  "mountain_art_dimensions_px": [
+    3733,
+    2469
+  ],
+  "mountain_art_mode": "RGBA",
+  "wordmark_svg_bytes": 9675,
+  "partial_alpha_pixels": 5251079,
+  "native_source_ppi_at_14_2_in_width": 76.48,
+  "visible_artwork_inches_at_300dpi": [
+    12.44,
+    10.95
+  ],
+  "is_true_300ppi_at_full_canvas_size": false,
+  "axis_removal": "4 px source-width linear interpolation in overlap region; empty margins cleared"
+}

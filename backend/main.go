@@ -199,7 +199,7 @@ type adminProductInput struct {
 func main() {
 	_ = godotenv.Load()
 
-	port := env("HTTP_PORT", "8080")
+	port := env("PORT", env("HTTP_PORT", "8080"))
 	dbURL := url.URL{Scheme: "postgres", User: url.UserPassword(os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")), Host: net.JoinHostPort(env("DB_HOST", "127.0.0.1"), env("DB_PORT", "5432")), Path: "/" + os.Getenv("DB_NAME")}
 	dsn := dbURL.String() + "?sslmode=" + url.QueryEscape(env("DB_SSLMODE", "disable"))
 
