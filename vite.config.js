@@ -6,8 +6,8 @@ export default defineConfig({
   base: '/VEXLO_BRAND/',
   server: {
     proxy: {
-      '/api': 'http://localhost:8080',
-      '/uploads': 'http://localhost:8080',
+      '/api': 'https://vexlo-brand-production.up.railway.app',
+      '/uploads': 'https://vexlo-brand-production.up.railway.app',
     },
   },
 });
