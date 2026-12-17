@@ -842,7 +842,7 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request) {
 		hash := hashToken(cookie.Value)
 		_ = a.db.Where("token_hash = ?", hash).Delete(&Session{}).Error
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: a.production, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: a.production, SameSite: func() http.SameSite { if a.production { return http.SameSiteNoneMode }; return http.SameSiteLaxMode }(), MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1062,7 +1062,7 @@ func (a *app) createSession(w http.ResponseWriter, user User) error {
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookieName, Value: token, Path: "/", HttpOnly: true, Secure: a.production,
-		SameSite: http.SameSiteLaxMode, Expires: session.ExpiresAt, MaxAge: int(sessionDuration.Seconds()),
+		SameSite: func() http.SameSite { if a.production { return http.SameSiteNoneMode }; return http.SameSiteLaxMode }(), Expires: session.ExpiresAt, MaxAge: int(sessionDuration.Seconds()),
 	})
 	return nil
 }
