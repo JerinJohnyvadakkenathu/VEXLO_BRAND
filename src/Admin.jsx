@@ -2,10 +2,14 @@ import { useEffect, useState } from 'react';
 import brandLogo from '../assets/vexlo-apparel-logo.png';
 import './Admin.css';
 
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
+const API_ORIGIN = API_BASE.startsWith('http') ? new URL(API_BASE).origin : '';
+const imageSource = image => image?.startsWith('/uploads/') ? `${API_ORIGIN}${image}` : image;
+
 async function adminApi(path, options = {}) {
   const headers = { ...options.headers };
   if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const response = await fetch(`/api${path}`, { credentials: 'include', ...options, headers });
+  const response = await fetch(`${API_BASE}${path}`, { credentials: 'include', ...options, headers });
   const body = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(body?.error || 'Could not complete that request.'), { status: response.status });
   return body;
@@ -105,7 +109,7 @@ export default function Admin() {
             <label>PRICE IN RUPEES<input required type="number" min="0.01" step="0.01" value={form.price} onChange={e => update('price', e.target.value)}/></label>
             <label>BADGE<input maxLength="40" placeholder="FIRST DROP" value={form.tag} onChange={e => update('tag', e.target.value)}/></label>
             <label className="admin-full">DESCRIPTION<textarea rows="3" value={form.description} onChange={e => update('description', e.target.value)}/></label>
-            <label className="admin-full">PRODUCT IMAGE<input type="url" placeholder="https://… or upload below" value={form.image.startsWith('/uploads/') ? '' : form.image} onChange={e => update('image', e.target.value)}/><span className="admin-help">Upload a JPG, PNG, or WebP image (up to 8 MB), or paste an HTTPS image URL.</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadImage} disabled={imageBusy}/>{imageBusy && <span className="admin-help">Uploading…</span>}{form.image && <img className="admin-image-preview" src={form.image} alt="Product preview"/>}</label>
+            <label className="admin-full">PRODUCT IMAGE<input type="url" placeholder="https://… or upload below" value={form.image.startsWith('/uploads/') ? '' : form.image} onChange={e => update('image', e.target.value)}/><span className="admin-help">Upload a JPG, PNG, or WebP image (up to 8 MB), or paste an HTTPS image URL.</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadImage} disabled={imageBusy}/>{imageBusy && <span className="admin-help">Uploading…</span>}{form.image && <img className="admin-image-preview" src={imageSource(form.image)} alt="Product preview"/>}</label>
             <label className="admin-full">IMAGE DESCRIPTION<input maxLength="250" value={form.alt} onChange={e => update('alt', e.target.value)}/></label>
             <label className="admin-full">COLORS<input placeholder="black, espresso" value={form.colors} onChange={e => update('colors', e.target.value)}/><span className="admin-help">Separate colors with commas.</span></label>
           </div>
@@ -119,7 +123,7 @@ export default function Admin() {
         {customers.length ? <div className="admin-product-list">{customers.map(customer => <article className="admin-product-row" key={customer.id}><div className="admin-product-title"><strong>{customer.name}</strong><span>{customer.email} · {customer.orderCount} paid orders · {inr(customer.totalSpentPaise)}</span></div><span className={`admin-status ${!customer.isSuspended ? 'published' : ''}`}>{customer.isSuspended ? 'SUSPENDED' : 'ACTIVE'}</span><div className="admin-row-actions"><button type="button" onClick={() => setCustomerSuspended(customer)}>{customer.isSuspended ? 'RESTORE' : 'SUSPEND'}</button></div></article>)}</div> : <div className="admin-empty">No customer accounts yet.</div>}
       </section>
       <section className="admin-inventory"><div className="admin-section-head"><div><span className="admin-kicker">CURRENT CATALOG</span><h2>Your products.</h2></div><button type="button" className="admin-text-button" onClick={startNew}>＋ ADD PRODUCT</button></div>
-        {products.length ? <div className="admin-product-list">{products.map(item => <article className="admin-product-row" key={item.id}><div className="admin-product-thumb">{item.image && <img src={item.image} alt=""/>}</div><div className="admin-product-title"><strong>{item.name}</strong><span>{item.category} · {inr(item.pricePaise)}</span></div><div className="admin-product-stock">{item.sizes.map(size => <span key={size.id}>{size.size} <b>{size.stock}</b></span>)}</div><span className={`admin-status ${item.isActive ? 'published' : ''}`}>{item.isActive ? 'LIVE' : 'DRAFT'}</span><div className="admin-row-actions"><button type="button" onClick={() => startEdit(item)}>EDIT</button><button type="button" onClick={() => archiveProduct(item)} disabled={!item.isActive}>ARCHIVE</button></div></article>)}</div> : <div className="admin-empty">Your product list is empty. Add your first piece above.</div>}
+        {products.length ? <div className="admin-product-list">{products.map(item => <article className="admin-product-row" key={item.id}><div className="admin-product-thumb">{item.image && <img src={imageSource(item.image)} alt=""/>}</div><div className="admin-product-title"><strong>{item.name}</strong><span>{item.category} · {inr(item.pricePaise)}</span></div><div className="admin-product-stock">{item.sizes.map(size => <span key={size.id}>{size.size} <b>{size.stock}</b></span>)}</div><span className={`admin-status ${item.isActive ? 'published' : ''}`}>{item.isActive ? 'LIVE' : 'DRAFT'}</span><div className="admin-row-actions"><button type="button" onClick={() => startEdit(item)}>EDIT</button><button type="button" onClick={() => archiveProduct(item)} disabled={!item.isActive}>ARCHIVE</button></div></article>)}</div> : <div className="admin-empty">Your product list is empty. Add your first piece above.</div>}
       </section>
       <footer className="admin-footer">VEXLO APPAREL <span>PRIVATE PRODUCT MANAGEMENT</span></footer>
     </div>

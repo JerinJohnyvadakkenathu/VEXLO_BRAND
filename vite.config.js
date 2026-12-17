@@ -6,8 +6,8 @@ export default defineConfig({
   base: '/',
   server: {
     proxy: {
-      '/api': 'https://vexlo-brand-production.up.railway.app',
-      '/uploads': 'https://vexlo-brand-production.up.railway.app',
+      '/api': 'https://handsome-motivation-production-736bb1bb.up.railway.app',
+      '/uploads': 'https://handsome-motivation-production-736bb1bb.up.railway.app',
     },
   },
 });
