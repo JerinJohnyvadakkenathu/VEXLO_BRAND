@@ -258,7 +258,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/admin/users/{userID}", a.adminOnly(a.adminSetUserStatus))
 	mux.HandleFunc("GET /api/admin/finance", a.adminOnly(a.adminFinanceSummary))
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(a.uploadDir))))
-	return securityHeaders(mux)
+	return cors(env("CORS_ORIGIN", "*"))(securityHeaders(mux))
 }
 
 func (a *app) adminOnly(next http.HandlerFunc) http.HandlerFunc {
@@ -561,6 +561,24 @@ func validSlug(slug string) bool {
 		}
 	}
 	return true
+}
+
+func cors(allowedOrigin string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Cookie")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func securityHeaders(next http.Handler) http.Handler {
